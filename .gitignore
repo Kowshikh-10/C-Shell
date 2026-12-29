@@ -1,0 +1,4 @@
+a.out
+*.o
+# command history, written while the shell runs
+log.txt

@@ -10,7 +10,7 @@ CFLAGS = -Wall -Wextra -g
 TARGET = a.out
 
 # Source files
-SRCS = hop.c input.c display.c main.c log.c reveal.c seek.c proclore.c syscom.c io.c pipe.c activites.c signal.c iman.c Neonate.c processes.c aliases.c
+SRCS = $(wildcard src/*.c)
 
 # Object files (replace .c with .o for each source file)
 OBJS = $(SRCS:.c=.o)
@@ -21,6 +21,9 @@ all: $(TARGET)
 # Link object files to create the final executable
 $(TARGET): $(OBJS)
 	$(CC) $(CFLAGS) -o $(TARGET) $(OBJS)
+
+# Rebuild when a header changes
+$(OBJS): $(wildcard src/*.h)
 
 # Compile .c files to .o object files
 %.o: %.c

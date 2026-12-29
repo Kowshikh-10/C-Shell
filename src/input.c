@@ -38,24 +38,16 @@ extern int foreground_pgid;
 
 void sys(char **args, int i)
 {
-    pid_t pid = fork();
+    (void)i;
+    int start = time(NULL);
+    pid_t pid = in_job ? fork() : fork_job(1);
     if (pid == 0) {
         execvp(args[0], args);
-        printf(COLOR_RED "please enter vaild command\n" COLOR_RESET);
-        fflush(stdout);
+        fprintf(stderr, COLOR_RED "command not found: %s\n" COLOR_RESET, args[0]);
         exit(EXIT_FAILURE);
     } else if (pid > 0) {
-        foreground_pgid = pid;
-        int start = time(NULL);
-        int status;
-        waitpid(pid, &status, WUNTRACED);
-        if (WIFSTOPPED(status)) {
-            bg_processes[bg_count].pid = pid;
-            strncpy(bg_processes[bg_count].command, fore, 1024);
-            add_p(pid, fore, 1);
-            bg_count++;
-            return;
-        }
+        if (in_job) { waitpid(pid, NULL, 0); return; }
+        if (run_in_foreground(pid, fore)) return; /* stopped with Ctrl+Z */
         int end = time(NULL);
         int elapsed = difftime(end, start);
         if (elapsed > 2) {
@@ -107,19 +99,17 @@ void execute_command(char *argv[maxcommandlength], int i)
             if (strcmp(argv[1], "purge") == 0) clear();
             if (strcmp(argv[1], "execute") == 0) {
                 if (i <= 2) {
-                    printf(COLOR_RED "please the command number to be executed\n" COLOR_RESET);
+                    printf(COLOR_RED "please enter the command number to be executed\n" COLOR_RESET);
                     return;
                 } else {
-                    char ch = argv[2][0];
-                    int a = ch - '0';
-                    execute_c(a);
+                    execute_c(atoi(argv[2]));
                 }
             }
         }
     } else if (strcmp(argv[0], "reveal") == 0) {
         char *path = (char *)malloc(sizeof(char) * maxpathlength);
         int hidden = 0, all = 0;
-        strcpy(path, b_dir);
+        strcpy(path, ".");
         for (int j = 1; j < i; j++) {
             if (argv[j][0] == '-') {
                 if (strlen(argv[j]) == 1) { strcpy(path, argv[j]); break; }
@@ -162,36 +152,33 @@ void execute_command(char *argv[maxcommandlength], int i)
             free(search); free(path);
             return;
         }
-        seekl(dirs, files, effective, path, search);
+        if (s == 0) printf(COLOR_RED "seek: enter a name to search for\n" COLOR_RESET);
+        else        seekl(dirs, files, effective, path, search);
         free(search); /* Valgrind fix */
         free(path);
     } else if (strcmp(argv[0], "proclore") == 0) {
         int id = getpid();
-        if (i > 2) { printf(COLOR_RED "Please enter vaild command\n" COLOR_RESET); return; }
+        if (i > 2) { printf(COLOR_RED "Please enter valid command\n" COLOR_RESET); return; }
         if (i == 1) proclore(id);
         else        proclore(atoi(argv[1]));
     } else if (strcmp(argv[0], "activities") == 0) {
-        if (i > 1) printf(COLOR_RED "enter the vaild command" COLOR_RESET);
+        if (i > 1) printf(COLOR_RED "enter the valid command\n" COLOR_RESET);
         else       print_activities();
     } else if (strcmp(argv[0], "iMan") == 0) {
         if (i > 1) iman(argv[1]);
         else printf(COLOR_RED "Enter valid command\n" COLOR_RESET);
     } else if (strcmp(argv[0], "ping") == 0) {
-        if (i <= 2) { printf(COLOR_RED "please enter vaild command\n" COLOR_RESET); return; }
+        if (i <= 2) { printf(COLOR_RED "please enter valid command\n" COLOR_RESET); return; }
         send_sig(atoi(argv[1]), atoi(argv[2]));
     } else if (strcmp(argv[0], "neonate") == 0) {
-        if (strcmp(argv[1], "-n") == 0) {
-            if (i > 2) nenoate(atoi(argv[2]));
-            else printf(COLOR_RED "Enter vaild command\n" COLOR_RESET);
-        } else {
-            printf(COLOR_RED "enter vaild command\n" COLOR_RESET);
-        }
+        if (i > 2 && strcmp(argv[1], "-n") == 0 && atoi(argv[2]) > 0) nenoate(atoi(argv[2]));
+        else printf(COLOR_RED "Enter valid command\n" COLOR_RESET);
     } else if (strcmp(argv[0], "fg") == 0) {
         if (i > 1) fg(atoi(argv[1]));
-        else printf(COLOR_RED "Enter vaild command\n" COLOR_RESET);
+        else printf(COLOR_RED "Enter valid command\n" COLOR_RESET);
     } else if (strcmp(argv[0], "bg") == 0) {
         if (i > 1) bg(atoi(argv[1]));
-        else printf(COLOR_RED "Enter vaild command\n" COLOR_RESET);
+        else printf(COLOR_RED "Enter valid command\n" COLOR_RESET);
     } else if (strcmp(argv[0], "exit") == 0) {
         exit(0);
     } else {

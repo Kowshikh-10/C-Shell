@@ -2,6 +2,10 @@
 
 void send_signal(int pid, int signal_number)
 {
+    if (pid <= 0) { /* kill() would signal many processes, the shell included */
+        printf("No such process found\n");
+        return;
+    }
     signal_number = signal_number % 32;
     if (kill(pid, signal_number) == -1) {
         if (errno == ESRCH)       printf("No such process found\n");

@@ -1,85 +1,128 @@
 #include "iman.h"
-#define COLOR_RED "\033[31m"
+#define COLOR_RED   "\033[31m"
+#define COLOR_RESET "\033[0m"
 
-static void remove_tags(char *str)
+/* man.he.net, used before, now only answers over HTTPS */
+#define MAN_HOST "man.openbsd.org"
+
+/* Read until the server closes the connection. The caller frees the result. */
+static char *read_reply(int fd)
 {
-    regex_t regex;
-    regmatch_t match;
-    const char *pattern = "<[^>]*>";
-    char *src = str, *dst = str;
-    int offset = 0;
+    size_t used = 0, space = BUFFER_SIZE;
+    char *reply = malloc(space);
+    ssize_t nbytes;
+    while ((nbytes = read(fd, reply + used, space - used - 1)) > 0) {
+        used += nbytes;
+        if (used == space - 1) {
+            space *= 2;
+            reply = realloc(reply, space);
+        }
+    }
+    reply[used] = '\0';
+    return reply;
+}
 
-    if (regcomp(&regex, pattern, REG_EXTENDED) != 0) {
-        fprintf(stderr, "Regex compilation failed\n");
-        return;
+static void print_utf8(unsigned code)
+{
+    if (code == 0xA0) code = ' '; /* non-breaking space */
+    if (code < 0x80) {
+        putchar(code);
+    } else if (code < 0x800) {
+        putchar(0xC0 | code >> 6);
+        putchar(0x80 | (code & 0x3F));
+    } else {
+        putchar(0xE0 | code >> 12);
+        putchar(0x80 | (code >> 6 & 0x3F));
+        putchar(0x80 | (code & 0x3F));
     }
-    while (src[offset] != '\0') {
-        int rc = regexec(&regex, src + offset, 1, &match, 0);
-        if (rc == REG_NOMATCH) { strcpy(dst, src + offset); break; }
-        else if (rc != 0)      { fprintf(stderr, "Regex execution failed\n"); regfree(&regex); return; }
-        strncpy(dst, src + offset, match.rm_so);
-        dst    += match.rm_so;
-        offset += match.rm_eo;
+}
+
+/* Print &lt; &#x2014; and the like as the character they stand for.
+   Returns how much of str was used. */
+static int print_entity(const char *str)
+{
+    static const char *names[] = { "&lt;", "&gt;", "&amp;", "&quot;" };
+    unsigned code;
+    int len = 0;
+    for (int i = 0; i < 4; i++) {
+        if (strncmp(str, names[i], strlen(names[i])) == 0) {
+            putchar("<>&\""[i]);
+            return strlen(names[i]);
+        }
     }
-    *dst = '\0';
-    regfree(&regex);
+    if (sscanf(str, "&#x%x;%n", &code, &len) == 1 && len > 0) {
+        print_utf8(code);
+        return len;
+    }
+    putchar('&');
+    return 1;
+}
+
+/* Print the page without its HTML tags and with at most one empty line in a row */
+static void print_text(const char *html)
+{
+    int newlines = 2;
+    while (*html != '\0') {
+        if (*html == '<') {
+            html = strchr(html, '>');
+            if (html == NULL) return;
+            html++;
+        } else if (*html == '&') {
+            html += print_entity(html);
+            newlines = 0;
+        } else if (*html == '\n') {
+            if (newlines < 2) putchar('\n');
+            newlines++;
+            html++;
+        } else {
+            putchar(*html++);
+            newlines = 0;
+        }
+    }
 }
 
 void iman(char *command_name)
 {
-    char buffer[BUFFER_SIZE];
     char request[MAX_REQUEST_LEN];
-    struct protoent *protoent;
-    const char *hostname = "man.he.net";
-    int request_len;
-    int socket_file_descriptor;
-    ssize_t nbytes_total, nbytes_last;
-    struct sockaddr_in sockaddr_in;
-    unsigned short server_port = 80;
-
-    request_len = snprintf(request, MAX_REQUEST_LEN,
-        "GET /?topic=%s&section=all HTTP/1.1\r\nHost: man.he.net\r\nConnection: close\r\n\r\n",
-        command_name);
+    int request_len = snprintf(request, MAX_REQUEST_LEN,
+        "GET /%s HTTP/1.0\r\nHost: " MAN_HOST "\r\nConnection: close\r\n\r\n", command_name);
     if (request_len >= MAX_REQUEST_LEN) {
         fprintf(stderr, "Request length too large: %d\n", request_len);
         return;
     }
 
-    protoent = getprotobyname("tcp");
-    if (protoent == NULL) { perror("getprotobyname"); return; }
+    struct hostent *hostent = gethostbyname(MAN_HOST);
+    if (hostent == NULL) { fprintf(stderr, "Error: gethostbyname(\"%s\")\n", MAN_HOST); return; }
 
-    socket_file_descriptor = socket(AF_INET, SOCK_STREAM, protoent->p_proto);
-    if (socket_file_descriptor == -1) { perror("socket"); return; }
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd == -1) { perror("socket"); return; }
 
-    struct hostent *hostent = gethostbyname(hostname);
-    if (hostent == NULL) { fprintf(stderr, "Error: gethostbyname(\"%s\")\n", hostname); return; }
-
-    memcpy(&sockaddr_in.sin_addr, hostent->h_addr_list[0], hostent->h_length);
-    sockaddr_in.sin_family = AF_INET;
-    sockaddr_in.sin_port   = htons(server_port);
-
-    if (connect(socket_file_descriptor, (struct sockaddr *)&sockaddr_in, sizeof(sockaddr_in)) == -1) {
+    struct sockaddr_in address = { .sin_family = AF_INET, .sin_port = htons(80) };
+    memcpy(&address.sin_addr, hostent->h_addr_list[0], hostent->h_length);
+    if (connect(fd, (struct sockaddr *)&address, sizeof(address)) == -1) {
         perror("connect");
+        close(fd);
         return;
     }
 
-    nbytes_total = 0;
-    while (nbytes_total < request_len) {
-        nbytes_last = write(socket_file_descriptor, request + nbytes_total, request_len - nbytes_total);
-        if (nbytes_last == -1) { perror("write"); return; }
-        nbytes_total += nbytes_last;
+    int sent = 0;
+    while (sent < request_len) {
+        ssize_t nbytes = write(fd, request + sent, request_len - sent);
+        if (nbytes == -1) { perror("write"); close(fd); return; }
+        sent += nbytes;
     }
+    char *reply = read_reply(fd);
+    close(fd);
 
-    /* skip HTTP header bytes before body */
-    int body_offset = 175;
-    int flag = 0;
-    char *search_sentence = "Search Again";
-    while ((nbytes_total = read(socket_file_descriptor, buffer, BUFFER_SIZE)) > 0) {
-        remove_tags(buffer);
-        if (strstr(buffer, search_sentence) != NULL) flag = 1;
-        write(STDOUT_FILENO, buffer + body_offset, strlen(buffer + body_offset));
+    /* The manual page is the <main> part of the reply */
+    int found = strncmp(reply, "HTTP/1.", 7) == 0 && strncmp(reply + 8, " 200", 4) == 0;
+    char *page = strstr(reply, "<main");
+    char *end  = strstr(reply, "</main>");
+    if (found && page != NULL && end != NULL) {
+        *end = '\0';
+        print_text(page);
+    } else {
+        printf(COLOR_RED "ERROR: No matches for %s command\n" COLOR_RESET, command_name);
     }
-    close(socket_file_descriptor);
-    if (flag)
-        printf(COLOR_RED "ERROR: No matches for %s command\n", command_name);
+    free(reply);
 }

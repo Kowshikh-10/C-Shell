@@ -11,7 +11,7 @@
 #define stopped    1
 #define terminated 2
 
-void add_p(int pid, char *command, int state);
+void add_p(int pid, const char *command, int state);
 void update_p(int pid, int state);
 void remove_p(int pid);
 void print_activities(void);

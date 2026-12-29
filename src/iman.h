@@ -9,7 +9,6 @@
 #include <sys/socket.h>
 #include <netdb.h>
 #include <netinet/in.h>
-#include <regex.h>
 
 #define BUFFER_SIZE     4096
 #define MAX_REQUEST_LEN  512

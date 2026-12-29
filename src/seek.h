@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include "display.h"
 
+void sys(char **args, int i);
 void seekl(int dirs, int files, int effective, char *path, char *search);
 
 #endif

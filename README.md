@@ -35,6 +35,8 @@ make clean
 
 ## Features
 
+All source files are in `src/`.
+
 | Feature | Files | Description |
 |---------|-------|-------------|
 | REPL Loop | `main.c`, `input.c` | Read-Eval-Print loop with semicolon-separated commands |
@@ -42,18 +44,18 @@ make clean
 | Navigation | `hop.c` | `hop` built-in like `cd`; supports `~`, `-`, absolute/relative paths |
 | Directory Listing | `reveal.c` | `reveal [-l] [-a]` like `ls` |
 | System Commands | `syscom.c` | Fork/exec wrapper for external commands |
-| Background Jobs | `syscom.c` | `command &`; `&`-separated chains |
+| Background Jobs | `syscom.c` | `command &`; `&`-separated chains; pipes and redirection work here too |
 | Job Control | `processes.c` | `fg <n>` and `bg <n>` for stopped/background jobs |
 | Activity Tracking | `activites.c` | Linked-list of running/stopped processes; `activities` command |
 | Process Info | `proclore.c` | `proclore [pid]` — reads `/proc/<pid>/` |
 | I/O Redirection | `io.c` | `<`, `>`, `>>` via `dup2()` |
 | Piping | `pipe.c` | Multi-stage: `cmd1 \| cmd2 \| cmd3 ...` |
-| Signals | `signal.c`, `main.c` | `SIGINT`/`SIGTSTP` forwarded to foreground; `ping` command |
+| Signals | `signal.c`, `main.c` | Ctrl+C / Ctrl+Z act on the foreground job; `ping` command |
 | Aliases | `aliases.c` | `myshrc.bashrc` loaded at startup |
 | Command History | `log.c` | `log`, `log purge`, `log execute <n>` (max 15) |
 | File Search | `seek.c` | `seek [-f] [-d] [-e] <name> [path]` |
-| Neonate | `Neonate.c` | `neonate -n <sec>` — prints newest PID every N seconds |
-| iMan | `iman.c` | `iMan <cmd>` — fetches man pages via raw HTTP socket |
+| Neonate | `Neonate.c` | `neonate -n <sec>` — prints newest PID every N seconds until `x` or Ctrl+C |
+| iMan | `iman.c` | `iMan <cmd>` — fetches the page from man.openbsd.org over a raw HTTP socket |
 
 ---
 
@@ -79,11 +81,20 @@ exit                             quit the shell
 
 - **Modular**: each feature has its own `.c` / `.h` pair
 - **REPL**: `main.c` drives the loop; `input.c` parses and dispatches
-- **Piping**: `pipe.c` tokenises on `|`, creates N-1 pipe pairs, forks N children
+- **Piping**: `pipe.c` tokenises on `|`, creates N-1 pipe pairs, forks N children, and starts all of them before waiting, so large output cannot block the pipeline
 - **I/O**: `io.c` uses `dup2()` before `execvp()`
-- **Signals**: `SIGINT`/`SIGTSTP` forwarded to foreground process group
-- **Background isolation**: `setpgid(0,0)` prevents Ctrl+C killing background jobs
+- **Job control**: `processes.c` puts every job in its own process group (`setpgid`) and lends it the terminal (`tcsetpgrp`) while it is in the foreground. Ctrl+C and Ctrl+Z therefore reach that job only, not the shell or background jobs
+- **Finished jobs**: a `SIGCHLD` handler reports them and prevents zombies
 - **Aliases**: loaded at startup from `myshrc.bashrc`
+
+---
+
+## Limitations
+
+- No quoting, wildcards (`*`) or variables (`$HOME`)
+- `<`, `>` and `>>` need spaces around them; `2>` is not supported
+- `&&` and `||` are not supported
+- An alias must be the whole command line (`ll`, not `ll /usr`)
 
 ---
 

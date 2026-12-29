@@ -8,6 +8,7 @@
 #include <signal.h>
 #include "syscom.h"
 #include "aliases.h"
+#include "processes.h"
 #include <unistd.h>
 
 extern BgProcess bg_processes[MAX_BG_PROCS];
@@ -21,8 +22,9 @@ extern int stop;
 
 void sigint_handler(int sig)
 {
+    stop = 1; /* ends neonate */
     if (foreground_pgid > 0) {
-        kill(foreground_pgid, SIGINT);
+        kill(-foreground_pgid, sig);
         printf("\n");
     } else {
         printf("\n");
@@ -33,7 +35,7 @@ void sigint_handler(int sig)
 void sigstp_handler(int sig)
 {
     if (foreground_pgid > 0) {
-        kill(foreground_pgid, sig);
+        kill(-foreground_pgid, sig);
         printf("\n");
     } else {
         printf("\n");
@@ -44,9 +46,10 @@ void sigstp_handler(int sig)
 int main()
 {
     c = 0;
-    fore = (char *)malloc(sizeof(char) * 1024);
+    fore = (char *)malloc(sizeof(char) * MAX_INPUT_LENGTH);
     signal(SIGINT,  sigint_handler);
     signal(SIGTSTP, sigstp_handler);
+    init_job_control();
 
     char input[MAX_INPUT_LENGTH];
     getcwd(b_dir, sizeof(b_dir));
@@ -68,8 +71,8 @@ int main()
 
         store(input);
         char *s = aliase(input);
-        if (s == NULL) execute(input);
-        else           execute(s);
+        if (s != NULL) strcpy(input, s); /* a copy: execute() cuts up what it is given */
+        execute(input);
     }
     return 0;
 }

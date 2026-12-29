@@ -6,6 +6,7 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include "io.h"
+#include "processes.h"
 extern char *fore;
 #define COLOR_RESET "\033[0m"
 #define COLOR_RED   "\033[31m"
@@ -35,12 +36,16 @@ void execute_pipeline(char *input)
         return;
     }
 
-    int stdin_backup  = dup(STDIN_FILENO);
-    int stdout_backup = dup(STDOUT_FILENO);
-
     if (!validate_input(input)) {
         fprintf(stderr, COLOR_RED "Invalid use of pipe: missing command on one side of the pipe\n" COLOR_RESET);
         return;
+    }
+
+    /* The pipeline runs in a child of its own, so it is one job for fg and bg */
+    if (!in_job) {
+        pid_t job = fork_job(1);
+        if (job == -1) { perror("fork"); return; }
+        if (job > 0)   { run_in_foreground(job, fore); return; }
     }
 
     char *commands[1024];
@@ -50,37 +55,29 @@ void execute_pipeline(char *input)
         commands[cmd_count++] = token;
         token = strtok(NULL, "|");
     }
-    commands[cmd_count] = NULL;
 
-    if (cmd_count == 0) {
-        fprintf(stderr, COLOR_RED "Invalid use of pipe: no commands\n" COLOR_RESET);
-        return;
-    }
-
-    int pipe_fds[2 * (cmd_count - 1)];
+    int pipe_fds[2 * cmd_count];
+    pid_t pids[cmd_count];
     for (int i = 0; i < cmd_count - 1; i++) {
         if (pipe(pipe_fds + 2 * i) == -1) { perror("pipe"); exit(EXIT_FAILURE); }
     }
 
+    /* Start every stage before waiting for any. A stage blocks when its pipe is
+       full, so waiting for each in turn would hang on large output. */
     for (int i = 0; i < cmd_count; i++) {
-        pid_t pid = fork();
-        if (pid == -1) { perror("fork"); exit(EXIT_FAILURE); }
-        if (pid == 0) {
+        pids[i] = fork();
+        if (pids[i] == -1) { perror("fork"); exit(EXIT_FAILURE); }
+        if (pids[i] == 0) {
             if (i > 0)           dup2(pipe_fds[2*(i-1)],   STDIN_FILENO);
             if (i < cmd_count-1) dup2(pipe_fds[2*i+1],     STDOUT_FILENO);
             for (int j = 0; j < 2*(cmd_count-1); j++) close(pipe_fds[j]);
             execute_com(commands[i]);
             exit(EXIT_SUCCESS);
         }
-        int status;
-        waitpid(pid, &status, 0);
-        if (i > 0)           close(pipe_fds[2*(i-1)]);
-        if (i < cmd_count-1) close(pipe_fds[2*i+1]);
     }
 
+    /* A reader only sees end-of-file once every copy of the write end is closed */
     for (int j = 0; j < 2*(cmd_count-1); j++) close(pipe_fds[j]);
-    dup2(stdin_backup,  STDIN_FILENO);
-    dup2(stdout_backup, STDOUT_FILENO);
-    close(stdin_backup);
-    close(stdout_backup);
+    for (int i = 0; i < cmd_count; i++) waitpid(pids[i], NULL, 0);
+    exit(EXIT_SUCCESS);
 }

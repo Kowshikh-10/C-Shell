@@ -33,14 +33,13 @@ void hop_to_directory(const char *path, char *prev_path, const char *home_direct
     }
 
     if (realpath(new_path, resolved_path) != NULL) {
-        if (getcwd(prev_path, MAX_PATH_LENGTH) == NULL) {
-            perror("getcwd() error");
-            return;
-        }
+        char old_path[MAX_PATH_LENGTH];
+        int old_known = getcwd(old_path, sizeof(old_path)) != NULL; /* not if it was deleted */
         if (chdir(resolved_path) != 0) {
             perror("chdir() error");
             return;
         }
+        if (old_known) strcpy(prev_path, old_path); /* only once the move worked */
         print_current_directory();
     } else {
         perror("realpath() error");

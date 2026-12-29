@@ -6,6 +6,7 @@
 #include <wait.h>
 #include "log.h"
 #define MAX_PATH 1024
+#define MAX_LOG  15
 #include "input.h"
 #define COLOR_RESET "\033[0m"
 #define COLOR_RED   "\033[31m"
@@ -13,18 +14,28 @@
 int count = 0;
 extern char b_dir[1000];
 
+static char **new_log(void)
+{
+    char **log = (char **)malloc(sizeof(char *) * MAX_LOG);
+    for (int i = 0; i < MAX_LOG; i++) log[i] = (char *)malloc(sizeof(char) * MAX_INPUT_LENGTH);
+    return log;
+}
+
+static void free_log(char **log)
+{
+    for (int i = 0; i < MAX_LOG; i++) free(log[i]);
+    free(log);
+}
+
 static void loadcommands(char **log)
 {
     FILE *file;
     char filepath[MAX_PATH];
     snprintf(filepath, sizeof(filepath), "%s/log.txt", b_dir);
-    char buffer[1024];
+    char buffer[MAX_INPUT_LENGTH];
     file = fopen(filepath, "r");
-    if (file == NULL) {
-        perror(COLOR_RED "Error opening file" COLOR_RESET);
-        return;
-    }
-    while (fgets(buffer, sizeof(buffer), file) != NULL)
+    if (file == NULL) return; /* no history yet */
+    while (count < MAX_LOG && fgets(buffer, sizeof(buffer), file) != NULL)
         if (strlen(buffer) > 0)
             strcpy(log[count++], buffer);
     fclose(file);
@@ -37,7 +48,7 @@ static void add(char **log, char command[MAX_INPUT_LENGTH])
     if (strstr(command, "log") != NULL) return;
     if (count > 0 && strcmp(log[count - 1], command) == 0) return;
 
-    if (count < 15) {
+    if (count < MAX_LOG) {
         strcpy(log[count++], command);
     } else {
         for (int i = 0; i < count - 1; i++)
@@ -57,11 +68,11 @@ void clear()
 void execute_c(int cno)
 {
     count = 0;
-    char **log = (char **)malloc(sizeof(char *) * 16);
-    for (int i = 0; i < 16; i++) log[i] = (char *)malloc(sizeof(char) * MAX_INPUT_LENGTH);
+    char **log = new_log();
     loadcommands(log);
-    if (cno <= count) execute(log[cno - 1]);
-    else printf(COLOR_RED "there is no command in the log with that number :%d" COLOR_RESET, cno);
+    if (cno >= 1 && cno <= count) execute(log[cno - 1]);
+    else printf(COLOR_RED "there is no command in the log with that number :%d\n" COLOR_RESET, cno);
+    free_log(log);
 }
 
 void print()
@@ -90,9 +101,9 @@ static void addtofile(char **log)
 void store(char input[MAX_INPUT_LENGTH])
 {
     count = 0;
-    char **log = (char **)malloc(sizeof(char *) * 16);
-    for (int i = 0; i < 16; i++) log[i] = (char *)malloc(sizeof(char) * MAX_INPUT_LENGTH);
+    char **log = new_log();
     loadcommands(log);
     add(log, input);
     addtofile(log);
+    free_log(log);
 }

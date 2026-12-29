@@ -4,6 +4,7 @@
 #include <sys/wait.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <termios.h>
 #include <fcntl.h>
 #include <sys/select.h>
@@ -33,43 +34,42 @@ static int get_last_pid()
     return pid;
 }
 
-static void set_terminal_mode(int fd, struct termios *old_termios)
+static int set_terminal_mode(int fd, struct termios *old_termios)
 {
     struct termios new_termios;
-    if (tcgetattr(fd, old_termios) != 0) { perror("tcgetattr"); exit(EXIT_FAILURE); }
+    if (tcgetattr(fd, old_termios) != 0) { perror("tcgetattr"); return -1; }
     new_termios = *old_termios;
     new_termios.c_lflag &= ~(ICANON | ECHO); /* Disable canonical mode and echo */
-    if (tcsetattr(fd, TCSANOW, &new_termios) != 0) { perror("tcsetattr"); exit(EXIT_FAILURE); }
+    if (tcsetattr(fd, TCSANOW, &new_termios) != 0) { perror("tcsetattr"); return -1; }
+    return 0;
 }
 
 static void reset_terminal_mode(int fd, struct termios *old_termios)
 {
-    if (tcsetattr(fd, TCSANOW, old_termios) != 0) { perror("tcsetattr"); exit(EXIT_FAILURE); }
+    if (tcsetattr(fd, TCSANOW, old_termios) != 0) perror("tcsetattr");
 }
 
 static void neno(int interval)
 {
     struct termios old_termios;
-    set_terminal_mode(STDIN_FILENO, &old_termios);
+    if (set_terminal_mode(STDIN_FILENO, &old_termios) == -1) return;
     while (!stop) {
-        int fd = STDIN_FILENO;
-        fd_set read_fds;
-        FD_ZERO(&read_fds);
-        FD_SET(fd, &read_fds);
-        struct timeval timeout;
-        timeout.tv_sec  = 0;
-        timeout.tv_usec = 100000;
-        int result = select(fd + 1, &read_fds, NULL, NULL, &timeout);
-        if (result > 0 && FD_ISSET(fd, &read_fds)) {
-            char c;
-            if (read(fd, &c, 1) > 0 && c == 'x')
-                stop = 1;
-        }
         int pid = get_last_pid();
         if (pid != -1) printf("%d\n", pid);
         else           printf("No PID found.\n");
         fflush(stdout);
-        sleep(interval);
+
+        /* Wait for the interval, but react to 'x' at once. Linux select()
+           leaves the time still to wait in "left". */
+        struct timeval left = { interval, 0 };
+        while (!stop && (left.tv_sec > 0 || left.tv_usec > 0)) {
+            char c;
+            fd_set read_fds;
+            FD_ZERO(&read_fds);
+            FD_SET(STDIN_FILENO, &read_fds);
+            if (select(STDIN_FILENO + 1, &read_fds, NULL, NULL, &left) > 0)
+                if (read(STDIN_FILENO, &c, 1) <= 0 || c == 'x') stop = 1;
+        }
     }
     reset_terminal_mode(STDIN_FILENO, &old_termios);
 }

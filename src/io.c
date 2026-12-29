@@ -37,6 +37,7 @@ void execute_com(char *cmd)
     }
     argv[i] = NULL;
 
+    fflush(stdout); /* earlier output must not end up in the file */
     if (input_file) {
         int fd_in = open(input_file, O_RDONLY);
         if (fd_in == -1) {
@@ -60,9 +61,9 @@ void execute_com(char *cmd)
     execute_command(argv, i);
 
 restore:
+    fflush(stdout); /* built-ins print through stdout, so empty it before switching back */
     dup2(stdin_backup,  STDIN_FILENO);
     dup2(stdout_backup, STDOUT_FILENO);
     close(stdin_backup);
     close(stdout_backup);
-    fflush(stdout);
 }

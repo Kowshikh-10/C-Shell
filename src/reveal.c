@@ -31,22 +31,26 @@ void reveal(const char *path, int hidden, int longfmt)
     }
 
     /* Collect and sort entries before printing */
-    char *names[4096];
-    int count = 0;
+    char **names = NULL;
+    int count = 0, space = 0;
     struct dirent *entry;
     while ((entry = readdir(dir)) != NULL) {
         if (!hidden && entry->d_name[0] == '.') continue;
+        if (count == space) {
+            space = space ? 2 * space : 64;
+            names = realloc(names, space * sizeof(char *));
+        }
         names[count++] = strdup(entry->d_name);
     }
     closedir(dir);
-    qsort(names, count, sizeof(char *), cmp_entry);
+    if (count > 0) qsort(names, count, sizeof(char *), cmp_entry);
 
     for (int k = 0; k < count; k++) {
         if (longfmt) {
             char fullpath[4096];
             snprintf(fullpath, sizeof(fullpath), "%s/%s", path, names[k]);
             struct stat st;
-            if (stat(fullpath, &st) == 0) {
+            if (stat(fullpath, &st) == 0 || lstat(fullpath, &st) == 0) { /* lstat: broken links */
                 print_permissions(st.st_mode);
                 struct passwd *pw = getpwuid(st.st_uid);
                 struct group  *gr = getgrgid(st.st_gid);
@@ -68,4 +72,5 @@ void reveal(const char *path, int hidden, int longfmt)
         }
         free(names[k]); /* Valgrind: free each strdup'd name */
     }
+    free(names);
 }
